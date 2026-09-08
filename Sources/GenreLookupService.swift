@@ -9,6 +9,8 @@ actor GenreLookupService {
         let genre: String
         let matchedArtist: String
         let matchedTitle: String
+        /// Cover art, straight out of the same response. Free: no extra request.
+        let artworkURL: String?
     }
 
     private var cache: [String: Hit?] = [:]
@@ -53,7 +55,8 @@ actor GenreLookupService {
             }
             let hit = Hit(genre: genre,
                           matchedArtist: r.artistName ?? "",
-                          matchedTitle: r.trackName ?? "")
+                          matchedTitle: r.trackName ?? "",
+                          artworkURL: Self.upscaled(r.artworkUrl100))
             cache[key] = hit
             return hit
         } catch {
@@ -62,12 +65,28 @@ actor GenreLookupService {
         }
     }
 
+    /// Apple serves the same asset at other sizes by path, so the 100 px thumbnail the API
+    /// hands back becomes a usable 512 px cover with a string substitution. Verified against
+    /// the CDN rather than assumed.
+    private static func upscaled(_ url: String?) -> String? {
+        guard let url, !url.isEmpty else { return nil }
+        return url.replacingOccurrences(of: "100x100bb", with: "512x512bb")
+    }
+
+    /// Cover art for a track, reusing the cached search. Callers that already resolved the
+    /// genre elsewhere (MusicBrainz answers first) still get artwork for one request, and
+    /// nothing at all when iTunes does not carry the track.
+    func artworkURL(artist: String, title: String) async -> String? {
+        await lookup(artist: artist, title: title)?.artworkURL
+    }
+
     private struct ITunesSearchResponse: Decodable {
         let results: [Result]
         struct Result: Decodable {
             let primaryGenreName: String?
             let artistName: String?
             let trackName: String?
+            let artworkUrl100: String?
         }
     }
 }

@@ -205,6 +205,18 @@ final class AutoPresetSelector {
         return nil
     }
 
+    /// Looks up cover art in the background and applies it only if the same track is still
+    /// playing. An artist is not required: a title-only search still finds the release.
+    private func fetchArtwork(artist: String, title: String, identity: String) {
+        Task { [weak self] in
+            guard let self else { return }
+            let url = await self.genreLookup.artworkURL(artist: artist, title: title)
+            guard let url, self.lastTrackIdentity == identity else { return }
+            self.lastArtworkURL = url
+            self.onStatusChange?()
+        }
+    }
+
     /// With a title but no artist, both readings of "A - B" are tried and the catalog's own
     /// artist verification decides which one names a real artist. Uploaders use both orders,
     /// so guessing is worse than asking twice.
@@ -670,13 +682,31 @@ final class AutoPresetSelector {
 
         if let track {
             if track.identity == lastTrackIdentity { return }
-            lastTrackIdentity = track.identity
-            lastArtworkURL = nil   // AppleScript providers don't supply artwork
+            let identity = track.identity
+            lastTrackIdentity = identity
+            lastArtworkURL = nil
             audioClassifyTask?.cancel()
             let app = shortAppName(track.sourceBundleID)
             let prefix = "\(app): \(track.artist) — \(track.title)"
 
-            if let (preset, tag) = await catalogPreset(artist: track.artist, title: track.title, genreHint: track.genre) {
+            // Same rule as the YT Music path: what is playing goes on screen before any
+            // network work, because the lookup is the slow part and the name is not.
+            markResolved(app: app, artist: track.artist, title: track.title, kind: .resolving)
+            lastDetection = "\(prefix) [aranıyor…]"
+            onStatusChange?()
+
+            // Cover art: these providers carry none, and a web app cannot expose any — the
+            // artwork lives in a DOM we have no access to. iTunes has it in the response we
+            // already make for the genre, so it costs nothing there and one cached request
+            // when MusicBrainz answered first. Fired off separately so a picture can never
+            // delay the curve or the title.
+            fetchArtwork(artist: track.artist, title: track.title, identity: identity)
+
+            let resolved = await catalogPreset(artist: track.artist, title: track.title,
+                                               genreHint: track.genre)
+            guard lastTrackIdentity == identity else { return }
+
+            if let (preset, tag) = resolved {
                 applyIfChanged(preset)
                 lastDetection = "\(prefix) \(tag) → \(preset.name)"
                 markResolved(app: app, artist: track.artist, title: track.title,
@@ -685,7 +715,7 @@ final class AutoPresetSelector {
                 lastDetection = "\(prefix) [katalog yok · ses analizi…]"
                 markResolved(app: app, artist: track.artist, title: track.title, kind: .analyzing)
                 scheduleAudioClassification(
-                    identity: track.identity, displayPrefix: prefix,
+                    identity: identity, displayPrefix: prefix,
                     allowVoice: !Self.musicOnlyBundles.contains(track.sourceBundleID))
             }
         } else if let sourceBundle {
