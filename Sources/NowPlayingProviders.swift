@@ -342,42 +342,25 @@ struct SafariWebAppProvider: NowPlayingProvider {
             }
             return nil
         }
+        guard let r = await WebAppAccessibilityReader.read() else { return nil }
 
-        let script = """
-        tell application "System Events"
-            with timeout of 3 seconds
-            try
-                repeat with p in (every process whose bundle identifier starts with "\(Self.bundlePrefix)")
-                    try
-                        set n to name of window 1 of p
-                        if n is not "" then return (bundle identifier of p) & "‹|›" & n
-                    end try
-                end repeat
-            on error errMsg number errNum
-                return "ERROR: " & errMsg & " [" & errNum & "]"
-            end try
-            end timeout
-        end tell
-        return ""
-        """
-        guard let out = await AppleScriptRunner.runString(script), !out.isEmpty,
-              !out.hasPrefix("ERROR:") else { return nil }
-        let parts = out.components(separatedBy: "‹|›")
-        guard parts.count == 2 else { return nil }
-        let bundle = parts[0], windowTitle = parts[1]
+        // Best case: the player bar gave both, so there is nothing to guess.
+        if !r.title.isEmpty, let artist = r.artist, !artist.isEmpty {
+            return NowPlayingTrack(artist: artist, title: cleanMusicTitle(r.title),
+                                   genre: nil, sourceBundleID: r.bundleID)
+        }
 
-        // Deliberately NO artist, and no attempt to guess one from the dash. These are
-        // YouTube video uploads, so the player-bar title is whatever the uploader typed:
-        // "Papatya Gibisin Beyaz ve İnce - Ayça Özefe" is Song - Artist, while
-        // "Siyah Rakı - Nasıl Kıydınız Bana" is Artist - Song. Both were observed within
-        // minutes of each other. Any fixed order is wrong half the time, so the title is
-        // passed through whole and `catalogPreset` tries both readings against the catalog,
-        // which can actually verify which one names a real artist.
-        let cleaned = cleanMusicTitle(windowTitle
+        // Fallback: the window title only, and NO attempt to guess an artist out of it.
+        // These are YouTube video uploads, so the order is whatever the uploader typed —
+        // "Papatya Gibisin Beyaz ve İnce - Ayça Özefe" is Song - Artist while "Siyah Rakı -
+        // Nasıl Kıydınız Bana" is Artist - Song, both seen minutes apart. Any fixed order is
+        // wrong half the time, so the title goes through whole and `catalogPreset` tries both
+        // readings against a catalog that can verify which one names a real artist.
+        let cleaned = cleanMusicTitle(r.windowTitle
             .replacingOccurrences(of: " | YouTube Music", with: "")
             .replacingOccurrences(of: " | YouTube", with: ""))
         guard !cleaned.isEmpty else { return nil }
-        return NowPlayingTrack(artist: "", title: cleaned, genre: nil, sourceBundleID: bundle)
+        return NowPlayingTrack(artist: "", title: cleaned, genre: nil, sourceBundleID: r.bundleID)
     }
 }
 #endif
