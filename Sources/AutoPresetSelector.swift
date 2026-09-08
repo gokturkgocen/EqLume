@@ -95,7 +95,7 @@ final class AutoPresetSelector {
 
     init(audio: AudioEngine) {
         self.audio = audio
-        self.providers = [
+        var list: [NowPlayingProvider] = [
             SpotifyProvider(),
             MusicProvider(),
             ChromeProvider(),
@@ -104,6 +104,12 @@ final class AutoPresetSelector {
             EdgeProvider(),
             SafariProvider(),
         ]
+        #if !APP_STORE
+        // A site added to the Dock is its own app with no scripting dictionary; see
+        // SafariWebAppProvider. Accessibility-dependent, so local builds only.
+        list.append(SafariWebAppProvider())
+        #endif
+        self.providers = list
     }
 
     private func startPolling() {
@@ -170,7 +176,12 @@ final class AutoPresetSelector {
         if Self.looksLikeClassicalWork(title) {
             return (.classical, "[\(L.t("classical work", "klasik eser")) ♯]")
         }
-        // 2. Resolve the reported (artist, title).
+        // 2. Resolve the reported (artist, title). Skipped when there is no artist to look
+        //    up — a Safari Web App gives a title only, and an artist search on an empty
+        //    string is a wasted round trip through the throttle.
+        guard !artist.isEmpty else {
+            return await resolveFromTitleAlone(title)
+        }
         switch await resolveGenre(artist: artist, title: title) {
         case .resolved(let preset, let tag):
             return (preset, tag)
@@ -190,6 +201,19 @@ final class AutoPresetSelector {
            !artistNamesRoughlyMatch(embArtist, artist),   // skip if it just repeats the artist
            case .resolved(let preset, let tag) = await resolveGenre(artist: embArtist, title: embTitle) {
             return (preset, tag)
+        }
+        return nil
+    }
+
+    /// With a title but no artist, both readings of "A - B" are tried and the catalog's own
+    /// artist verification decides which one names a real artist. Uploaders use both orders,
+    /// so guessing is worse than asking twice.
+    private func resolveFromTitleAlone(_ title: String) async -> (EQPreset, String)? {
+        guard let (left, right) = Self.splitArtistTitle(title) else { return nil }
+        for (artist, song) in [(left, right), (right, left)] {
+            if case .resolved(let preset, let tag) = await resolveGenre(artist: artist, title: song) {
+                return (preset, tag)
+            }
         }
         return nil
     }

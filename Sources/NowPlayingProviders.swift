@@ -1,3 +1,5 @@
+import AppKit
+import ApplicationServices
 import Foundation
 
 /// Snapshot of what the user is listening to right now.
@@ -239,7 +241,10 @@ private func parseYouTubeTitle(title: String, url: String, sourceBundle: String)
     // Determine which suffix marker is present and remove it. Order matters
     // because "- YouTube Music" must match BEFORE "- YouTube".
     let isYouTubeMusic = work.contains("- YouTube Music") || url.contains("music.youtube.com")
-    let suffixes = [" - YouTube Music", " - YouTube", " — YouTube Music", " — YouTube"]
+    // A Safari Web App's WINDOW title ends in " | YouTube Music", where a browser TAB title
+    // ends in " - YouTube Music". Both forms have to be stripped.
+    let suffixes = [" - YouTube Music", " - YouTube", " — YouTube Music", " — YouTube",
+                    " | YouTube Music", " | YouTube"]
     for s in suffixes {
         if let range = work.range(of: s) {
             work = String(work[..<range.lowerBound])
@@ -276,3 +281,103 @@ private func parseYouTubeTitle(title: String, url: String, sourceBundle: String)
     guard !artist.isEmpty, !songTitle.isEmpty else { return nil }
     return NowPlayingTrack(artist: artist, title: songTitle, genre: nil, sourceBundleID: sourceBundle)
 }
+
+
+#if !APP_STORE
+/// Reads what is playing in a **Safari Web App** — a site the user added to the Dock, which
+/// runs as its own app with bundle id `com.apple.Safari.WebApp.<uuid>`.
+///
+/// Why this needs its own provider: a web app has NO scripting dictionary. It does not answer
+/// `do JavaScript`, and it does not even implement the standard suite's `windows` (both
+/// verified: error -1728). So the DOM read that works for a Safari tab is unavailable, and
+/// the only thing exposed is the window title, through the accessibility API.
+///
+/// What that costs, stated plainly: the window title is the TRACK TITLE plus " | YouTube
+/// Music" — the artist is NOT in it. It lives in the player bar's byline, which is only
+/// reachable by walking the accessibility tree several levels into YT Music's own DOM-derived
+/// structure. That was measured as fast (~0.2 s per level) but it is selector-fragility of
+/// the worst kind, so this reads the one property macOS itself guarantees. The consequence is
+/// that the artist-based catalog path is weaker here than in a tab; the classical-work title
+/// test, the "Artist - Title" split, pinning and the audio classifier all still work.
+///
+/// Requires **Accessibility** permission, which is why it is compiled out of the App Store
+/// build: that flavour keeps its permission surface to the minimum Apple reviews.
+struct SafariWebAppProvider: NowPlayingProvider {
+    /// Accessibility is the one permission macOS never asks for on its own — an app has to
+    /// request it, and without the request the feature just silently does nothing, which is
+    /// indistinguishable from a bug. Asked once per launch, and only when a web app is
+    /// actually running, so nobody who does not use one ever sees the dialog.
+    private static let promptedForAccessibility = AtomicFlag()
+
+    final class AtomicFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        /// Returns true the first time only.
+        func claim() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if value { return false }
+            value = true
+            return true
+        }
+    }
+
+    private static func webAppIsRunning() -> Bool {
+        !NSWorkspace.shared.runningApplications.filter {
+            ($0.bundleIdentifier ?? "").hasPrefix(bundlePrefix)
+        }.isEmpty
+    }
+
+    /// Web app bundle ids carry a per-install UUID, so there is no fixed id to match on. The
+    /// prefix is used for discovery instead; `tickAppleScript` falls back to trying every
+    /// provider anyway, so this never being the "preferred" one costs nothing.
+    static let bundlePrefix = "com.apple.Safari.WebApp"
+    let bundleID = SafariWebAppProvider.bundlePrefix
+
+    func currentTrack() async -> NowPlayingTrack? {
+        guard Self.webAppIsRunning() else { return nil }
+        if !AXIsProcessTrusted() {
+            if Self.promptedForAccessibility.claim() {
+                let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue()
+                _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+            }
+            return nil
+        }
+
+        let script = """
+        tell application "System Events"
+            with timeout of 3 seconds
+            try
+                repeat with p in (every process whose bundle identifier starts with "\(Self.bundlePrefix)")
+                    try
+                        set n to name of window 1 of p
+                        if n is not "" then return (bundle identifier of p) & "‹|›" & n
+                    end try
+                end repeat
+            on error errMsg number errNum
+                return "ERROR: " & errMsg & " [" & errNum & "]"
+            end try
+            end timeout
+        end tell
+        return ""
+        """
+        guard let out = await AppleScriptRunner.runString(script), !out.isEmpty,
+              !out.hasPrefix("ERROR:") else { return nil }
+        let parts = out.components(separatedBy: "‹|›")
+        guard parts.count == 2 else { return nil }
+        let bundle = parts[0], windowTitle = parts[1]
+
+        // Deliberately NO artist, and no attempt to guess one from the dash. These are
+        // YouTube video uploads, so the player-bar title is whatever the uploader typed:
+        // "Papatya Gibisin Beyaz ve İnce - Ayça Özefe" is Song - Artist, while
+        // "Siyah Rakı - Nasıl Kıydınız Bana" is Artist - Song. Both were observed within
+        // minutes of each other. Any fixed order is wrong half the time, so the title is
+        // passed through whole and `catalogPreset` tries both readings against the catalog,
+        // which can actually verify which one names a real artist.
+        let cleaned = cleanMusicTitle(windowTitle
+            .replacingOccurrences(of: " | YouTube Music", with: "")
+            .replacingOccurrences(of: " | YouTube", with: ""))
+        guard !cleaned.isEmpty else { return nil }
+        return NowPlayingTrack(artist: "", title: cleaned, genre: nil, sourceBundleID: bundle)
+    }
+}
+#endif
