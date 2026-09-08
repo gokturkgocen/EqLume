@@ -52,6 +52,15 @@ enum AudioSourceMonitor {
     /// `NSRunningApplication` recognises (i.e. has a `bundleIdentifier`).
     /// Caps the search at 6 hops to avoid edge-case loops.
     private static func resolveUserFacingBundleID(startingAt pid: pid_t) -> String? {
+        // The parent chain does not reach Safari, and no number of hops will fix that.
+        // Chromium browsers spawn their renderers as child processes, so walking up from the
+        // process that is playing audio arrives at Chrome. WebKit does not work that way:
+        // `com.apple.WebKit.WebContent` is started by launchd over XPC, so its parent is PID 1
+        // — and so is Safari's own. Detection therefore never identified Safari as the source
+        // and the whole chain never started for it, which looked exactly like a broken
+        // permission and was not one.
+        if let bundle = webKitContentOwner(of: pid) { return bundle }
+
         var current = pid
         for _ in 0..<6 {
             if let app = NSRunningApplication(processIdentifier: current),
@@ -64,6 +73,35 @@ enum AudioSourceMonitor {
             current = parent
         }
         return nil
+    }
+
+    /// Attributes a WebKit content/GPU process to the browser it is rendering for.
+    ///
+    /// Identified by executable path rather than by asking the system who is responsible for
+    /// the process: the API that answers that question directly is private, and this binary
+    /// also ships on the App Store. WebKit's own frameworks host the process, so the path is
+    /// the same whichever app is driving it — which is why this only claims the process when
+    /// exactly one WebKit browser is actually running. With Safari open it is Safari; with
+    /// none open the process is not attributed at all rather than guessed at.
+    private static func webKitContentOwner(of pid: pid_t) -> String? {
+        guard let path = executablePath(of: pid),
+              path.contains("WebKit.framework"),
+              path.contains("WebContent") || path.contains("WebKit.GPU")
+        else { return nil }
+
+        let webKitBrowsers = ["com.apple.Safari", "org.webkit.MiniBrowser"]
+        let running = webKitBrowsers.filter {
+            !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty
+        }
+        return running.count == 1 ? running[0] : nil
+    }
+
+    /// `proc_pidpath` — public libproc, so it is safe in a sandboxed App Store build.
+    private static func executablePath(of pid: pid_t) -> String? {
+        var buf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        let n = proc_pidpath(pid, &buf, UInt32(MAXPATHLEN))
+        guard n > 0 else { return nil }
+        return String(cString: buf)
     }
 
     /// POSIX sysctl call to fetch the parent PID of an arbitrary process.
