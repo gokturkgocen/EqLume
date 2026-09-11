@@ -31,7 +31,8 @@ identity keeps TCC permissions across rebuilds; otherwise it signs ad-hoc.
 - **The name is split in two and must stay split.** Humans see `EqLume`; machines keep the old
   form — `CFBundleIdentifier` `com.gokturkgocen.Eqlume`, executable `Eqlume`, bundle path
   `build/Eqlume.app`, and every UserDefaults key: `Eqlume.activePresetName`, `.autoEnabled`,
-  `.didMigrateFromSesEQ`, `.didRegisterLoginItem`, `.enabledOutputDeviceUIDs`, `.hasSeenOnboarding`,
+  `.didMigrateFromSesEQ`, `.didRegisterLoginItem`, `.enabledOutputDeviceUIDs`, `.eqEnabled`,
+  `.hasSeenOnboarding`,
   `.language`, `.pinnedPresets`. Renaming the bundle id orphans the App Store record; renaming a
   key silently resets that setting. **Keep this list complete** — it exists to be checked against.
 - **A PEQ is only valid for the coupler and target it was fit on.** The Chu II baseline is the
@@ -78,8 +79,12 @@ identity keeps TCC permissions across rebuilds; otherwise it signs ad-hoc.
   the chip disables auto. A new preset needs a line in `Theme.family(forPresetName:)` or it gets no
   accent. The settings panel is an inline button panel, not a SwiftUI `Menu` (which renders
   unreliably in a popover). `"Why this genre?"` (`!APP_STORE`) surfaces `lastDetection`.
-- **Startup**: login item registered once; auto detection forced ON at every launch. Not tidiness —
-  one tap on the only chip in the interface disabled detection for four days unnoticed.
+- **Startup**: login item registered once; auto detection forced ON at every launch; the EQ
+  toggle itself restored from `.eqEnabled`. Not tidiness — one tap on the only chip in the
+  interface disabled detection for four days unnoticed, and for months before that the login
+  item only ever delivered a menu-bar icon with the correction switched off. An UNSET
+  `.eqEnabled` stays off on purpose: that is a fresh install, and starting the engine there
+  would fire the audio-recording prompt before onboarding has explained it.
 
 ## Measurement-driven correction (`!APP_STORE`)
 

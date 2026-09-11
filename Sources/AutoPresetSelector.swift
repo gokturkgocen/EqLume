@@ -303,9 +303,14 @@ final class AutoPresetSelector {
         name
             .replacingOccurrences(of: "ı", with: "i")
             .replacingOccurrences(of: "I", with: "i")
+            .replacingOccurrences(of: "\u{0130}", with: "i")   // İ — capital i WITH dot above
             .replacingOccurrences(of: "ə", with: "e")
             .replacingOccurrences(of: "Ə", with: "e")
-            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "tr_TR"))
+            // en_US_POSIX, NOT tr_TR. Turkish case rules fold "İ" to the DOTLESS "ı", and by
+            // then the replacements above have already run, so the key came out "ıbrahim…"
+            // and missed the list entry it was written for. The Turkish letters are handled
+            // by hand precisely because no locale does it the way a lookup key needs.
+            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
             .lowercased()
             .unicodeScalars
             .filter { CharacterSet.alphanumerics.contains($0) }

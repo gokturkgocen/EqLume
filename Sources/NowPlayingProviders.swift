@@ -321,6 +321,16 @@ struct SafariWebAppProvider: NowPlayingProvider {
         }
     }
 
+    /// Window titles that name the site rather than anything playing in it.
+    private static let bareServiceNames: Set<String> = [
+        "youtube music", "youtube", "spotify", "soundcloud", "deezer",
+        "apple music", "tidal", "bandcamp", "yandex music", "music",
+    ]
+
+    private static func isBareServiceName(_ s: String) -> Bool {
+        bareServiceNames.contains(s.trimmingCharacters(in: .whitespaces).lowercased())
+    }
+
     private static func webAppIsRunning() -> Bool {
         !NSWorkspace.shared.runningApplications.filter {
             ($0.bundleIdentifier ?? "").hasPrefix(bundlePrefix)
@@ -359,7 +369,15 @@ struct SafariWebAppProvider: NowPlayingProvider {
         let cleaned = cleanMusicTitle(r.windowTitle
             .replacingOccurrences(of: " | YouTube Music", with: "")
             .replacingOccurrences(of: " | YouTube", with: ""))
-        guard !cleaned.isEmpty else { return nil }
+        // …but a window title that is only the service's own name announces no track at all.
+        // That is what a web app's window says whenever the player bar cannot be read, and
+        // the common cause is mundane: with the display asleep WebKit stops updating the
+        // accessibility tree, so the artist vanishes while the music keeps playing. Passing
+        // the literal string "YouTube Music" on as a title means the catalog finds nothing
+        // and the track is handed to the audio classifier — which, for Turkish material it
+        // has no label for, is exactly the wrong answer arriving with full confidence. No
+        // track is the honest reading, and it leaves the last correct preset in place.
+        guard !cleaned.isEmpty, !Self.isBareServiceName(cleaned) else { return nil }
         return NowPlayingTrack(artist: "", title: cleaned, genre: nil, sourceBundleID: r.bundleID)
     }
 }

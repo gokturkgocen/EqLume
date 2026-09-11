@@ -27,6 +27,11 @@ Last updated: 2026-09-11 (at `b9d2981`).
   run on a real measurement. Read the JSON, review the proposals, then wire it.
 - **Safari Web App has no queue pre-fetch**, so the curve settles a second or two after a track
   change instead of instantly. The queue lives in a DOM a web app does not expose.
+- **A sleeping display blinds the web app reader.** With the session locked, WebKit stops updating
+  the accessibility tree: the player bar returns nothing while the music keeps playing, and the
+  window title falls back to the bare site name. Measured live. Detection now returns "no track"
+  there and holds the last correct preset; there is no known way to read a window that is not
+  being rendered, so this is a limit rather than a bug to fix.
 - **`desktopSpeakerBaseline` has never had its ear-tuning pass.**
 - **`SpotifyOAuthServer` carries 8 strict-concurrency warnings** (non-Sendable captures in Network
   callbacks). Deliberately untouched: `!APP_STORE`, only runs during OAuth setup.
@@ -65,6 +70,13 @@ Last updated: 2026-09-11 (at `b9d2981`).
   feature. Storage is on a hertz axis now.
 - **Detection silently off for four days** after one tap on the only preset chip in the UI, which
   disables auto and persists it. Auto is now forced on at every launch.
+- **The web app's window-title fallback turned the site's own name into a track.** With the
+  player bar unreadable the title is just "YouTube Music", which the fallback passed on as a
+  song; the catalog naturally found nothing and the track went to the audio classifier. Proof it
+  really happened, not a theory: the measurement store holds an ARTIST called `youtube music`
+  (title `iPhone'unuzdan`, preset Pop). Bare service names are now rejected. Those two junk
+  entries were left in place — both are far under the 2000-frame floor, so they cannot reach a
+  correction, and the file is the user's to decide on (see above).
 - **A genre label no rule matched went to the audio classifier, which cannot name Turkish
   material at all.** iTunes files Türk sanat müziği as the bare word "Sanat" and MusicBrainz
   votes it "turkish classical"; the first matched nothing and the second was swallowed by the

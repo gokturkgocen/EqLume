@@ -29,6 +29,7 @@ final class StatusBarController: NSObject, NSWindowDelegate {
     private let presetDefaultsKey = "Eqlume.activePresetName"
     private let autoDefaultsKey   = "Eqlume.autoEnabled"
     private let didRegisterLoginItemKey = "Eqlume.didRegisterLoginItem"
+    private let eqEnabledKey      = "Eqlume.eqEnabled"
 
     override init() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -57,6 +58,13 @@ final class StatusBarController: NSObject, NSWindowDelegate {
             try? loginItem.register()
             UserDefaults.standard.set(true, forKey: didRegisterLoginItemKey)
         }
+        // And the half that was missing: the EQ itself. Launching at login only puts the
+        // menu-bar icon there — `userWantsEQ` started false on every launch and was stored
+        // nowhere, so every boot came up with the correction OFF until the power button was
+        // pressed by hand. Restored from the last session, and deliberately NOT defaulted
+        // to on: an unset key means a fresh install, where switching the engine on would
+        // fire the audio-recording permission prompt before onboarding has explained it.
+        audio.setEnabled(UserDefaults.standard.bool(forKey: eqEnabledKey))
         vm.freqs = FrequencyResponse.frequencyAxis(points: 160)
         recomputeCurve()
         syncVM()
@@ -308,6 +316,7 @@ final class StatusBarController: NSObject, NSWindowDelegate {
 
     private func toggleEnabled() {
         audio.setEnabled(!audio.userWantsEQ)
+        UserDefaults.standard.set(audio.userWantsEQ, forKey: eqEnabledKey)
         syncVM()
     }
 
