@@ -1,0 +1,70 @@
+# Status
+
+Current state, open decisions and measurements. `CLAUDE.md` holds only the stable rules; this
+file holds what changes week to week. The reasoning behind each fix is in its commit message.
+
+Last updated: 2026-09-11 (at `b9d2981`).
+
+## Waiting on the user
+
+1. **What the measurement file may keep.** `~/Library/Application Support/Eqlume/spectrum-measurements.json`
+   now holds **300 artists and 636 track titles** alongside the averaged spectra. No audio, nothing
+   leaves the machine, but it is a list of what he has played and he was not told that when the
+   module was written. Three options were put to him and none chosen yet: leave it as is, stop
+   writing titles (spectrum only — costs the ability to tell which recording a curve belongs to),
+   or delete the file and switch the measurement off.
+2. **Arabesk / bozlak curve.** Still **zero** folk material collected — ten days of passive
+   accumulation produced Turkish rap and nothing else, so waiting does not help; he has to actually
+   play it, headphones in the jack, and quiet is fine because the algorithm is level-invariant.
+   Thresholds are 3 distinct titles and ~3 minutes, so one album is enough.
+3. **Sansui system source.** See `~/.claude/` memory note for the chain. EQ was recommended in
+   software on the feeding computer; which OS that is was asked and not answered, and the answer
+   decides the tool (Equalizer APO on Windows, a speaker profile in this app on a Mac).
+
+## Open gaps
+
+- **`AdaptiveCorrection` is not wired to audio.** Validated on synthetic spectra only; it has never
+  run on a real measurement. Read the JSON, review the proposals, then wire it.
+- **Safari Web App has no queue pre-fetch**, so the curve settles a second or two after a track
+  change instead of instantly. The queue lives in a DOM a web app does not expose.
+- **`desktopSpeakerBaseline` has never had its ear-tuning pass.**
+- **`SpotifyOAuthServer` carries 8 strict-concurrency warnings** (non-Sendable captures in Network
+  callbacks). Deliberately untouched: `!APP_STORE`, only runs during OAuth setup.
+- **Two genre mappers disagree on one input**: `mapGenreToPreset` checks EDM before pop, so
+  "Dance Pop" → EDM, while `genreKeywordRules` deliberately checks pop first → pop. Harmless so far.
+
+## Measurements taken
+
+- Track change → name on screen **2.25 s**, → curve applied **4.66 s** (poll interval + browser
+  read, then the catalog lookup). Before the fix both waited for the second number.
+- Safari Web App accessibility read, full tree walk included: **0.174 s**. 941 elements in 0.09 s.
+- EqLume CPU: **~1.4 % of one core** over 11.5 h; within its own Swift frames the poll loop
+  dominates and the measurement FFTs do not register at all.
+- Catalog resolution for an uncached artist: ~2.5 s, up to ~4.4 s when the album lookup also runs
+  (four requests through a 1 req/s throttle).
+
+## Rejected, with the reason
+
+- **Adaptive poll back-off (1 → 3 s).** Built and measured: saved 0.8 % of one core, cost up to 3 s
+  of extra latency at a track boundary. Reverted. The profile had shown the poll dominating *our own
+  code*, not the process — most of the CPU is CoreAudio's IOProc and is inherent.
+- **YouTube's own artwork inside a Safari Web App.** Three routes, all closed by measurement: no DOM
+  to read; `AXWebArea`'s `AXURL` reports only `https://music.youtube.com/` because a single-page app
+  never puts the video id in the document URL; no `AXImage` in the tree carries a URL or alt text.
+- **Reading a web app through AppleScript.** `do JavaScript` and even the standard suite's `windows`
+  both fail with -1728 — a web app ships no scripting dictionary.
+- **Reading `AXURL` through System Events.** The attribute is listed but the value cannot be
+  coerced ("AppleEvent handler failed"). Native `AXUIElementCopyAttributeValue` works.
+- **Walking the AX tree by structural position** ("nth child of nth group") in favour of anchoring on
+  the player bar's `M:SS / M:SS` progress readout: a shape survives a redesign, a path does not.
+
+## Incidents worth not repeating
+
+- **Ten days of measurement destroyed** by resetting on a sample-rate change. The reasoning was
+  sound, the consequence was not, and the test suite had frozen the behaviour in as if it were a
+  feature. Storage is on a hertz axis now.
+- **Detection silently off for four days** after one tap on the only preset chip in the UI, which
+  disables auto and persists it. Auto is now forced on at every launch.
+- **`defaults` was reading a stale sandbox container** left by the App Store build (July), so writes
+  went to a file the local build never reads. Container deleted; verify with
+  `plutil -p ~/Library/Preferences/com.gokturkgocen.Eqlume.plist` if it ever looks wrong again.

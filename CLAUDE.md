@@ -6,7 +6,9 @@ picks a preset from whatever is playing. Menu-bar only. Author: Göktürk Göcen
 bundled ML model (CC BY-NC-SA 4.0 — see THIRD-PARTY.md).
 
 This file holds what you need **before** opening a source file: invariants, traps that are not
-visible from the code, decisions that live nowhere else, and honest state. The reasoning behind
+visible from the code, and decisions that live nowhere else. Current state — open decisions,
+measurements, rejected approaches, incidents — is in **`STATUS.md`**; read it too, and put
+anything that changes week to week there rather than here. The reasoning behind
 each mechanism is in that file's own doc comments, which is where it belongs — `AdaptiveCorrection`
 and `AutoPresetSelector` carry ~100 lines each. Do not copy it back here.
 
@@ -124,10 +126,5 @@ Show HN, r/macapps, r/headphones, AlternativeTo and Product Hunt are the user's 
 ## Honest state
 
 Shipping and functionally complete: process-tap audio path, per-device profiles, detection with
-pinning, themed popover with live spectrum and drawn curve.
-
-Not done:
-- The desk-speaker baseline has never had its ear-tuning pass.
-- `AdaptiveCorrection` is unwired and unproven on real data.
-- Not started: album art in the now-playing card, a user master bass/mid/treble trim, a genuinely
-  measured baseline for a specific speaker set, per-device profile choice.
+pinning, themed popover with live spectrum and drawn curve. What is unfinished, what is waiting on
+the user, and what was tried and rejected: **`STATUS.md`**.
