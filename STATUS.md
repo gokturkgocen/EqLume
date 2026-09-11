@@ -65,6 +65,14 @@ Last updated: 2026-09-11 (at `b9d2981`).
   feature. Storage is on a hertz axis now.
 - **Detection silently off for four days** after one tap on the only preset chip in the UI, which
   disables auto and persists it. Auto is now forced on at every launch.
+- **A genre label no rule matched went to the audio classifier, which cannot name Turkish
+  material at all.** iTunes files Türk sanat müziği as the bare word "Sanat" and MusicBrainz
+  votes it "turkish classical"; the first matched nothing and the second was swallowed by the
+  Western classical rule, so Bülent Ersoy reached the classifier and came back Hip-Hop/Rap.
+  Both mappers now claim the Turkish art-music labels ahead of `.classical`. The classifier
+  is still the weak link for this repertoire and a blanket "never trust it on Turkish text"
+  guard is NOT the answer — it would break Turkish rap, which it names correctly today. A pin
+  (★) is the instant override.
 - **`defaults` was reading a stale sandbox container** left by the App Store build (July), so writes
   went to a file the local build never reads. Container deleted; verify with
   `plutil -p ~/Library/Preferences/com.gokturkgocen.Eqlume.plist` if it ever looks wrong again.

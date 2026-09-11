@@ -345,6 +345,7 @@ final class AutoPresetSelector {
     private static let knownArabeskArtists: Set<String> = [
         "azerbulbul",
         "bergen",
+        "bulentersoy",
         "cengizkurtoglu",
         "ferditayfur",
         "gullu",
@@ -740,6 +741,19 @@ final class AutoPresetSelector {
         }
     }
 
+    /// The curve for Turkish art music — arabesk, fantezi and Türk sanat müziği, which
+    /// share a production era, an ensemble and a vocal placement. `.arabesk` exists only in
+    /// the local build, so the store flavor falls back to the generic world curve; naming
+    /// the choice once keeps the two genre mappers from disagreeing, which is how a catalog
+    /// "arabesk" tag ended up on `.acoustic` while the local artist list said `.arabesk`.
+    private static let arabeskPreset: EQPreset = {
+        #if !APP_STORE
+        return .arabesk
+        #else
+        return .world
+        #endif
+    }()
+
     /// Returns nil when the string matches no rule. It used to answer `.pop` for anything
     /// unrecognised, which dressed a non-answer up as a confident one — and pop is not a
     /// neutral choice, it lifts 80 Hz.
@@ -790,6 +804,16 @@ final class AutoPresetSelector {
         // Jazz family — bossa nova, big band, swing
         if raw.contains("jazz") || raw.contains("bossa nova")
             || raw.contains("big band") || raw.contains("swing")             { return .jazz }
+        // Turkish art music, BEFORE the classical rule below, which would otherwise swallow
+        // it whole: MusicBrainz votes Türk sanat müziği as "turkish classical" and Apple's
+        // Turkish storefront files it as the bare word "Sanat". Neither is Western classical
+        // — this is urban art music for ud/kanun/kemençe with the same high, strained vocal
+        // arabesk has, so the orchestral low-end lift is precisely the wrong correction. The
+        // bare "Sanat" was matched by nothing at all, which is what handed Bülent Ersoy to
+        // the audio classifier, whose taxonomy cannot name this material and called it rap.
+        if raw.contains("arabesk") || raw.contains("fantezi")
+            || raw.contains("turkish classical") || raw.contains("türk sanat")
+            || raw.contains("sanat")                                    { return Self.arabeskPreset }
         // Classical / film score / video game music (all orchestral / cinematic).
         if raw.contains("classical") || raw.contains("orchestral")
             || raw.contains("opera") || raw.contains("symphony")
@@ -805,9 +829,6 @@ final class AutoPresetSelector {
             || raw.contains("türkü") || raw.contains("turku")
             || raw.contains("mugham") || raw.contains("muğam") || raw.contains("aşıq")
             || raw.contains("turkish folk") || raw.contains("azerbaijani folk") { return .turkishFolk }
-        #if !APP_STORE
-        if raw.contains("arabesk")                                         { return .acoustic }
-        #endif
         // Acoustic / Folk / Country / Singer-songwriter / Americana / Bluegrass
         if raw.contains("acoustic") || raw.contains("folk")
             || raw.contains("country") || raw.contains("singer-songwriter")
@@ -823,10 +844,8 @@ final class AutoPresetSelector {
         if raw.contains("world") || raw.contains("ethnic")
             || raw.contains("worldbeat") || raw.contains("traditional")
             || raw.contains("flamenco") || raw.contains("celtic")
-            || raw.contains("türk halk") || raw.contains("türk sanat")
-            || raw.contains("halk") || raw.contains("türkü") || raw.contains("sanat müziği")
-            || raw.contains("arabesk") || raw.contains("turkish folk")
-            || raw.contains("turkish classical")                             { return .world }
+            || raw.contains("türk halk") || raw.contains("halk")
+            || raw.contains("türkü") || raw.contains("turkish folk")         { return .world }
         // Spoken / podcast / audiobook / comedy / children's content
         if raw.contains("spoken") || raw.contains("audiobook")
             || raw.contains("podcast") || raw.contains("comedy")
@@ -857,6 +876,12 @@ final class AutoPresetSelector {
         (.rock,      ["rock", "punk", "grunge", "emo", "shoegaze"]),
         (.indie,     ["indie", "alternative", "hyperpop"]),
         (.jazz,      ["jazz", "bossa", "swing", "big band", "bebop"]),
+        // Turkish art music, ahead of `.classical`: MusicBrainz's "turkish classical" is
+        // Türk sanat müziği, not Beethoven, and the generic rule below matches it on the
+        // word "classical" alone. Bülent Ersoy votes arabesk / fantezi / turkish classical,
+        // which used to split two-to-one across the wrong two families.
+        (AutoPresetSelector.arabeskPreset,
+                     ["arabesk", "fantezi", "turkish classical", "türk sanat", "sanat müziği", "sanat"]),
         (.classical, ["classical", "orchestral", "opera", "symphony", "chamber", "soundtrack", "score", "baroque"]),
         (.blues,     ["blues"]),
         // Anatolian and Caucasian traditional repertoire. Mugham is Azerbaijani modal art
@@ -891,14 +916,6 @@ final class AutoPresetSelector {
         }
         for wg in genres {
             let g = wg.name.lowercased()
-            #if !APP_STORE
-            // Arabesk only: the folk tags are owned by the `.turkishFolk` rule below.
-            if g.contains("arabesk"),
-               let idx = genreKeywordRules.firstIndex(where: { $0.0.name == EQPreset.acoustic.name }) {
-                record(idx, wg)
-                continue
-            }
-            #endif
             for (idx, rule) in genreKeywordRules.enumerated() where rule.1.contains(where: { g.contains($0) }) {
                 record(idx, wg)
                 break   // first matching rule wins for this tag
