@@ -8,9 +8,10 @@ bundled ML model (CC BY-NC-SA 4.0 — see THIRD-PARTY.md).
 This file holds what you need **before** opening a source file: invariants, traps that are not
 visible from the code, and decisions that live nowhere else. Current state — open decisions,
 measurements, rejected approaches, incidents — is in **`STATUS.md`**; read it too, and put
-anything that changes week to week there rather than here. The reasoning behind
-each mechanism is in that file's own doc comments, which is where it belongs — `AdaptiveCorrection`
-and `AutoPresetSelector` carry ~100 lines each. Do not copy it back here.
+anything that changes week to week there rather than here.
+
+The reasoning behind each mechanism lives in that source file's own doc comments, which is where it
+belongs — `AdaptiveCorrection` and `AutoPresetSelector` carry ~100 lines each. Do not copy it here.
 
 ```bash
 ./build.sh            # → build/Eqlume.app
@@ -96,7 +97,11 @@ Two rules for anyone touching it:
 ## Permissions the user grants once
 
 Audio Recording (first EQ enable); Automation for Spotify/Music/Chrome/Safari; in Chrome, View →
-Developer → "Allow JavaScript from Apple Events" for the YT Music DOM read. Spotify pre-fetch
+Developer → "Allow JavaScript from Apple Events" for the YT Music DOM read (Safari has the same
+switch under its Develop menu). **Accessibility** as well, and only in the local build: a site
+added to the Dock runs as a Safari Web App with no scripting dictionary at all, so its player bar
+is readable only through the accessibility tree. The app asks for it once per launch and only when
+such an app is running. Spotify pre-fetch
 (`!APP_STORE`) needs a Client ID, redirect URI `http://127.0.0.1:38123/cb`, Premium.
 
 ## App Store
