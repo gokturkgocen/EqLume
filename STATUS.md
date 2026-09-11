@@ -13,10 +13,16 @@ Last updated: 2026-09-11 (at `b9d2981`).
    module was written. Three options were put to him and none chosen yet: leave it as is, stop
    writing titles (spectrum only — costs the ability to tell which recording a curve belongs to),
    or delete the file and switch the measurement off.
-2. **Arabesk / bozlak curve.** Still **zero** folk material collected — ten days of passive
-   accumulation produced Turkish rap and nothing else, so waiting does not help; he has to actually
-   play it, headphones in the jack, and quiet is fine because the algorithm is level-invariant.
-   Thresholds are 3 distinct titles and ~3 minutes, so one album is enough.
+2. **Bozlak / folk curve.** Still **zero** bozlak material collected, so `turkishFolk` remains
+   pure judgment; he has to actually play it, headphones in the jack, and quiet is fine because
+   the algorithm is level-invariant. The ARABESK half is now done and measured (2026-09-11): 80
+   minutes across 7 artists against 909 minutes of the rest of the library gave a −4.3 dB deficit
+   at 150 Hz, a +1.55 dB excess peaking at 2032 Hz and a −3 dB deficit at 5 kHz, each direction
+   holding for all 7 artists individually. `EQPreset.arabesk` documents the whole derivation.
+   Worth noting the old curve BOOSTED 1.8 kHz, i.e. the wrong sign on the one band that mattered.
+   Note this is a different tool from `AdaptiveCorrection`: that one hunts narrow per-recording
+   anomalies within one artist, this was a genre-vs-library shape comparison done offline in
+   numpy. Neither is wired to audio.
 3. **Sansui system source.** See `~/.claude/` memory note for the chain. EQ was recommended in
    software on the feeding computer; which OS that is was asked and not answered, and the answer
    decides the tool (Equalizer APO on Windows, a speaker profile in this app on a Mac).
