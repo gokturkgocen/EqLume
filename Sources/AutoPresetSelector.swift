@@ -343,6 +343,7 @@ final class AutoPresetSelector {
         "cetinakdeniz",
         "asikveysel",
         "nerminememmedova",
+        "sevvalsam",
         "gulyanaqmemmedova",
         "gulyazmemmedova",
     ]
@@ -358,6 +359,7 @@ final class AutoPresetSelector {
         "ibrahimtatlises",
         "kamuranakkor",
         "kibariye",
+        "muratgogebakan",
         "muslumgurses",
         "orhangencebay",
     ]

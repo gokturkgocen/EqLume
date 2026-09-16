@@ -59,6 +59,13 @@ Last updated: 2026-09-11 (at `b9d2981`).
 - **Adaptive poll back-off (1 → 3 s).** Built and measured: saved 0.8 % of one core, cost up to 3 s
   of extra latency at a track boundary. Reverted. The profile had shown the poll dominating *our own
   code*, not the process — most of the CPU is CoreAudio's IOProc and is inherent.
+- **Pooling an artist's release-group genres when the artist itself carries no votes.** It looked
+  like the fix for Turkish artists MusicBrainz barely tags, and it is measurably worse. Surveyed 16
+  artists from his own library: album-level votes are overwhelmingly `pop`, because that is what
+  gets tagged on a release. Yıldız Tilbe is `arabesk 2 / fantezi` at artist level but `pop 20 /
+  europop 4` across her albums; Kibariye is `arabesk 1` against `ballad / europop / pop`; Murat
+  Göğebakan, an arabesk singer, would come out `folk rock 4 / rock 4` → ROCK. It would trade
+  several currently-correct answers for one. Names go in the local lists instead.
 - **YouTube's own artwork inside a Safari Web App.** Three routes, all closed by measurement: no DOM
   to read; `AXWebArea`'s `AXURL` reports only `https://music.youtube.com/` because a single-page app
   never puts the video id in the document URL; no `AXImage` in the tree carries a URL or alt text.

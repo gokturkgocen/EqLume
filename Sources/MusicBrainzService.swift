@@ -116,6 +116,16 @@ actor MusicBrainzService {
                 guard let group = release.releaseGroup,
                       group.primaryType == "Album",
                       (group.secondaryTypes ?? []).isEmpty else { continue }
+                // The album has to be OUR artist's record, not one they are a guest on.
+                // Being credited somewhere on the recording is not enough: Şevval Sam sings
+                // on "Ben Seni Sevduğumi" as recorded by the British dub group Up, Bustle &
+                // Out, whose album `Istanbul's Secrets` is voted dub / electronic / reggae /
+                // trip hop — and that is what a Black Sea türkü was being EQ'd as. Her own
+                // albums are voted folk and arabesk; the search simply never reached them,
+                // because the higher-scoring recordings above it were all on a live album, a
+                // soundtrack and a compilation, each excluded by the filter above.
+                let lead = (release.artistCredit ?? recording.artistCredit ?? []).first?.artist.name
+                guard let lead, artistNamesRoughlyMatch(lead, artist) else { continue }
                 return .found(group.id)
             }
         }
@@ -227,8 +237,14 @@ actor MusicBrainzService {
 
             struct Release: Decodable {
                 let releaseGroup: Group?
+                /// Who the RELEASE is billed to, which is not always who the recording
+                /// credits — the distinction is the whole point of the lead check above.
+                let artistCredit: [Credit]?
 
-                private enum CodingKeys: String, CodingKey { case releaseGroup = "release-group" }
+                private enum CodingKeys: String, CodingKey {
+                    case releaseGroup = "release-group"
+                    case artistCredit = "artist-credit"
+                }
 
                 struct Group: Decodable {
                     let id: String
