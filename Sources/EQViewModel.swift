@@ -28,6 +28,12 @@ final class EQViewModel: ObservableObject {
     @Published var usingSpeakerProfile = false
     @Published var spotifyConnected = false
     @Published var loginEnabled = false
+    /// Loudness compensation: the user's switch, whether it can apply on this output, and
+    /// what it is adding right now.
+    @Published var loudnessOn = true
+    @Published var loudnessAvailable = false
+    @Published var loudnessLowDB: Double = 0
+    @Published var loudnessHighDB: Double = 0
 
     // Now playing (structured — set directly by the controller, never parsed from text)
     @Published var nowArtist: String = ""
@@ -92,6 +98,7 @@ final class EQViewModel: ObservableObject {
     var onShowDetection: () -> Void = {}
     var onPinTrack: () -> Void = {}
     var onToggleLogin: () -> Void = {}
+    var onToggleLoudness: () -> Void = {}
     var onSetLanguage: (AppLanguage) -> Void = { _ in }
     var onToggleCurrentOutput: () -> Void = {}
     var onOpenPrivacy: () -> Void = {}

@@ -97,6 +97,27 @@ final class AudioEngine {
         mElement: kAudioObjectPropertyElementMain
     )
 
+    /// The current output's system volume in dB, as the DRIVER reports it — not via the
+    /// device's scalar-to-decibel translation, which on the built-in output is a straight
+    /// line 14 dB off its own inverse (see `LoudnessCompensation`). nil when the device has
+    /// no volume control.
+    private(set) var outputVolumeDB: Double?
+    private var volumeListener: AudioObjectPropertyListenerBlock?
+    private var volumeObservedDevice = AudioObjectID(kAudioObjectUnknown)
+    /// Main element first; some devices expose volume on channel 1 only.
+    private nonisolated static let volumeAddresses: [AudioObjectPropertyAddress] = [
+        .init(mSelector: kAudioDevicePropertyVolumeScalar, mScope: kAudioObjectPropertyScopeOutput,
+              mElement: kAudioObjectPropertyElementMain),
+        .init(mSelector: kAudioDevicePropertyVolumeScalar, mScope: kAudioObjectPropertyScopeOutput,
+              mElement: 1),
+    ]
+
+    /// Equal-loudness compensation (see `LoudnessCompensation`). On by default; the user can
+    /// switch it off in the settings panel.
+    var loudnessCompensationEnabled = true {
+        didSet { if loudnessCompensationEnabled != oldValue { applyPreset(); onStateChange?() } }
+    }
+
     var onStateChange: (() -> Void)?
 
     /// Sample rate of the analysis ring audio (== device/tap rate while running).
@@ -135,6 +156,11 @@ final class AudioEngine {
                 AudioObjectID(kAudioObjectSystemObject), &addr,
                 DispatchQueue.main, block
             )
+        }
+        if let block = volumeListener, volumeObservedDevice != kAudioObjectUnknown {
+            for var addr in Self.volumeAddresses {
+                AudioObjectRemovePropertyListenerBlock(volumeObservedDevice, &addr, DispatchQueue.main, block)
+            }
         }
         if let block = dataSourceListener, dataSourceObservedDevice != kAudioObjectUnknown {
             var addr = AudioObjectPropertyAddress(
@@ -221,7 +247,26 @@ final class AudioEngine {
 
     /// The active preset with the current device's baseline folded in — what actually
     /// reaches the EQ node, and what the UI should draw as the response curve.
-    var resolvedPreset: EQPreset { activePreset.resolved(baseline: activeProfile.baseline) }
+    var resolvedPreset: EQPreset { resolve().preset }
+
+    /// What loudness compensation is doing right now; nil when it is not applied.
+    var loudnessState: LoudnessCompensation.Result? { resolve().loudness }
+
+    /// Whether compensation can apply on this output at all: only the Chu II profile has a
+    /// level model (its sensitivity and the jack's voltage), and only a device that reports
+    /// its volume can be compensated for it.
+    var loudnessAvailable: Bool { activeProfile == .chuII && outputVolumeDB != nil }
+
+    /// The active preset, the current device's baseline folded in, and loudness compensation
+    /// on top when it applies. Never exceeds the EQ node's band count: if a preset ever needs
+    /// every band, compensation steps aside rather than silently losing a band of the preset.
+    private func resolve() -> (preset: EQPreset, loudness: LoudnessCompensation.Result?) {
+        let base = activePreset.resolved(baseline: activeProfile.baseline)
+        guard loudnessCompensationEnabled, loudnessAvailable, !base.bands.isEmpty,
+              base.bands.count + 2 <= Self.maxBands, let volume = outputVolumeDB else { return (base, nil) }
+        let result = LoudnessCompensation.apply(to: base, volumeDB: volume)
+        return (result.preset, result)
+    }
 
     /// True when the CURRENT default output is eligible for the per-device opt-in switch
     /// (i.e. not the built-in jack, which is always on, and not the built-in speakers).
@@ -563,6 +608,7 @@ final class AudioEngine {
             DispatchQueue.main, block
         )
         updateDataSourceListener()
+        updateVolumeListener()
     }
 
     /// (Re)attach the data-source listener to whatever the current default output device is,
@@ -592,12 +638,57 @@ final class AudioEngine {
         )
     }
 
+    /// (Re)attach the volume listener to the current default output and read its volume.
+    private func updateVolumeListener() {
+        let device = (try? getDefaultOutputDeviceID()) ?? kAudioObjectUnknown
+        if device != volumeObservedDevice {
+            if let block = volumeListener, volumeObservedDevice != kAudioObjectUnknown {
+                for var addr in Self.volumeAddresses {
+                    AudioObjectRemovePropertyListenerBlock(volumeObservedDevice, &addr, DispatchQueue.main, block)
+                }
+            }
+            volumeObservedDevice = device
+            if device != kAudioObjectUnknown {
+                let block = volumeListener ?? { [weak self] _, _ in
+                    DispatchQueue.main.async { MainActor.assumeIsolated { self?.handleVolumeChange() } }
+                }
+                volumeListener = block
+                for var addr in Self.volumeAddresses where AudioObjectHasProperty(device, &addr) {
+                    AudioObjectAddPropertyListenerBlock(device, &addr, DispatchQueue.main, block)
+                }
+            }
+        }
+        outputVolumeDB = Self.readVolumeDB(device)
+    }
+
+    private func handleVolumeChange() {
+        let volume = Self.readVolumeDB(volumeObservedDevice)
+        if let a = volume, let b = outputVolumeDB, abs(a - b) < 0.1 { return }
+        outputVolumeDB = volume
+        guard loudnessCompensationEnabled, activeProfile == .chuII else { return }
+        applyPreset()
+        onStateChange?()
+    }
+
+    private static func readVolumeDB(_ device: AudioObjectID) -> Double? {
+        guard device != kAudioObjectUnknown else { return nil }
+        for element in [kAudioObjectPropertyElementMain, 1] as [AudioObjectPropertyElement] {
+            var addr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVolumeDecibels,
+                                                  mScope: kAudioObjectPropertyScopeOutput, mElement: element)
+            guard AudioObjectHasProperty(device, &addr) else { continue }
+            var value = Float32(0), size = UInt32(MemoryLayout<Float32>.size)
+            if AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &value) == noErr { return Double(value) }
+        }
+        return nil
+    }
+
     private var isRestarting = false
 
     private func handleDeviceChange() {
         guard !isRestarting else { return }
         refreshDeviceName()
         updateDataSourceListener()   // re-point the jack listener onto the new default device
+        updateVolumeListener()       // …and the volume listener with it
         // Always re-reconcile when the device changes: this handles three cases at once —
         //   1) Headphones unplugged → speakers connected → stop engine
         //   2) Speakers active → headphones plugged in → start engine (if user enabled it)

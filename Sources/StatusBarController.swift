@@ -30,6 +30,7 @@ final class StatusBarController: NSObject, NSWindowDelegate {
     private let autoDefaultsKey   = "Eqlume.autoEnabled"
     private let didRegisterLoginItemKey = "Eqlume.didRegisterLoginItem"
     private let eqEnabledKey      = "Eqlume.eqEnabled"
+    private let loudnessKey       = "Eqlume.loudnessCompensation"
 
     override init() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -64,6 +65,9 @@ final class StatusBarController: NSObject, NSWindowDelegate {
         // pressed by hand. Restored from the last session, and deliberately NOT defaulted
         // to on: an unset key means a fresh install, where switching the engine on would
         // fire the audio-recording permission prompt before onboarding has explained it.
+        // Loudness compensation defaults ON: it does nothing at or above the reference level,
+        // so the only listeners it changes are the ones it exists for.
+        audio.loudnessCompensationEnabled = UserDefaults.standard.object(forKey: loudnessKey) as? Bool ?? true
         audio.setEnabled(UserDefaults.standard.bool(forKey: eqEnabledKey))
         vm.freqs = FrequencyResponse.frequencyAxis(points: 160)
         recomputeCurve()
@@ -116,6 +120,7 @@ final class StatusBarController: NSObject, NSWindowDelegate {
         #endif
         vm.onTestYTMusic    = { [weak self] in self?.testYouTubeMusic() }
         vm.onToggleLogin    = { [weak self] in self?.toggleLoginItem() }
+        vm.onToggleLoudness = { [weak self] in self?.toggleLoudness() }
         vm.onSetLanguage    = { [weak self] lang in self?.setLanguage(lang) }
         vm.onToggleCurrentOutput = { [weak self] in
             guard let self else { return }
@@ -337,6 +342,12 @@ final class StatusBarController: NSObject, NSWindowDelegate {
         syncVM()
     }
 
+    private func toggleLoudness() {
+        audio.loudnessCompensationEnabled.toggle()
+        UserDefaults.standard.set(audio.loudnessCompensationEnabled, forKey: loudnessKey)
+        syncVM()
+    }
+
     private func toggleLoginItem() {
         do {
             if loginItem.status == .enabled { try loginItem.unregister() }
@@ -370,7 +381,11 @@ final class StatusBarController: NSObject, NSWindowDelegate {
     /// Cache key for the drawn curve. Includes the profile because the same preset name
     /// resolves to a different curve on a different output device.
     private var curveKey: String {
-        "\(audio.activePreset.name)|\(audio.activeProfile)"
+        // Loudness gains are in the key: the same preset draws a different curve as the
+        // volume moves, and a stale curve would hide exactly what the user is listening for.
+        let loudness = audio.loudnessState
+        return "\(audio.activePreset.name)|\(audio.activeProfile)|"
+            + String(format: "%.1f|%.1f", loudness?.lowGainDB ?? 0, loudness?.highGainDB ?? 0)
     }
 
     private func syncVM() {
@@ -407,6 +422,11 @@ final class StatusBarController: NSObject, NSWindowDelegate {
         vm.spotifyConnected = autoSelector.spotifyAuth.isConnected
         #endif
         vm.loginEnabled = (loginItem.status == .enabled)
+        vm.loudnessOn = audio.loudnessCompensationEnabled
+        vm.loudnessAvailable = audio.loudnessAvailable
+        let loudness = audio.loudnessState
+        vm.loudnessLowDB = loudness?.lowGainDB ?? 0
+        vm.loudnessHighDB = loudness?.highGainDB ?? 0
 
         if lastCurveKey != curveKey {
             recomputeCurve()

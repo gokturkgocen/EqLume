@@ -31,7 +31,7 @@ identity keeps TCC permissions across rebuilds; otherwise it signs ad-hoc.
 - **The name is split in two and must stay split.** Humans see `EqLume`; machines keep the old
   form — `CFBundleIdentifier` `com.gokturkgocen.Eqlume`, executable `Eqlume`, bundle path
   `build/Eqlume.app`, and every UserDefaults key: `Eqlume.activePresetName`, `.autoEnabled`,
-  `.didMigrateFromSesEQ`, `.didRegisterLoginItem`, `.enabledOutputDeviceUIDs`, `.eqEnabled`,
+  `.didMigrateFromSesEQ`, `.didRegisterLoginItem`, `.enabledOutputDeviceUIDs`, `.eqEnabled`, `.loudnessCompensation`,
   `.hasSeenOnboarding`,
   `.language`, `.pinnedPresets`. Renaming the bundle id orphans the App Store record; renaming a
   key silently resets that setting. **Keep this list complete** — it exists to be checked against.
@@ -40,6 +40,10 @@ identity keeps TCC permissions across rebuilds; otherwise it signs ad-hoc.
   measurement with a GRAS target and was wrong in both directions.
 - **Never apply the Chu II correction to a speaker.** An IEC-711 coupler correction does not
   transfer to a transducer radiating into a room. That is why `OutputProfile` exists.
+- **AVAudioUnitEQ's plain shelves ignore `bandwidth`.** `.lowShelf`/`.highShelf` always behave as
+  Q = 1/√2 — measured by rendering an impulse through the unit at Q 0.5, 0.707 and 2: identical.
+  `FrequencyResponse` draws them that way. A shelf that needs another Q must use a resonant shelf
+  type, and the drawing must be taught to match, or the curve on screen stops being the audio.
 - **Corrections cut. No makeup gain.** The volume drop from the Harman bass cut is intentional —
   compensate at system volume, do not "fix" it. A suggestion with +12 dB peaks needing −16 dB of
   preamp was actively unpleasant. Boost is the last resort, never the first move.

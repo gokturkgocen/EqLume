@@ -29,6 +29,13 @@ Last updated: 2026-09-11 (at `b9d2981`).
 
 ## Open gaps
 
+- **Loudness compensation's level estimate is a model, not a measurement.** Listening level =
+  Chu II 119 dB/Vrms + Air jack 1.25 Vrms + streamed programme at −14 LUFS + system volume (driver
+  dB) + this EQ at 1 kHz. Every term is a published figure; together they can be several dB off at
+  the eardrum. Settling it needs an SPL reading from an ear simulator, or the user's ear telling
+  us the bass blooms too early or too late as the volume falls. UNVERIFIED in the running app: the
+  volume listener re-applying the EQ (the popover cannot be captured to watch it).
+
 - **`AdaptiveCorrection` is not wired to audio.** Validated on synthetic spectra only; it has never
   run on a real measurement. Read the JSON, review the proposals, then wire it.
 - **Safari Web App has no queue pre-fetch**, so the curve settles a second or two after a track
@@ -45,6 +52,16 @@ Last updated: 2026-09-11 (at `b9d2981`).
   "Dance Pop" → EDM, while `genreKeywordRules` deliberately checks pop first → pop. Harmless so far.
 
 ## Measurements taken
+
+- **Loudness compensation (2026-12-15).** ISO 226:2023 Table 1 matched row by row against the
+  standard's own text (29/29); Formula (1) exact at 1 kHz, round-trips through Formula (2) to
+  1e-13 phon, and agrees with pierreaubert/autoeq to 0.01 dB. AVAudioUnitEQ plain shelves measured
+  to ignore bandwidth (always Q 0.707). The full resolved chain at −40 dB rendered through a real
+  AVAudioUnitEQ matches the drawn curve to 0.14 dB. Built-in output volume: the driver reports
+  −21.5 dB at 7/16, its scalar-to-dB translation claims −35.7 — the translation is wrong. Closed
+  loop (boost ↔ preamp ↔ level) simulated over the volume range: off at the user's usual −21.5 dB
+  (~84 phon); bass +1.8 dB at −30, +4 at −35, capped +6 below ~−38; the preamp it costs is at
+  most 3 dB beyond the baseline's own. The combined-peak preamp rule changed no existing preset.
 
 - Track change → name on screen **2.25 s**, → curve applied **4.66 s** (poll interval + browser
   read, then the catalog lookup). Before the fix both waited for the second number.

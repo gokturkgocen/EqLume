@@ -58,7 +58,12 @@ enum FrequencyResponse {
     private static func biquad(for band: EQBand, sampleRate: Double) -> Biquad {
         let f0 = Double(band.frequency)
         let gain = Double(band.gain)
-        let Q = qFromBandwidth(band.bandwidth)
+        // AVAudioUnitEQ's plain shelves ignore `bandwidth` and always behave as Q = 1/√2 —
+        // measured by rendering an impulse through the unit at Q 0.5, 0.707 and 2: identical
+        // responses, matching RBJ at 0.707 to 0.01 dB. Drawing a shelf with any other Q would
+        // show a curve the audio does not have.
+        let isShelf = band.filterType == .lowShelf || band.filterType == .highShelf
+        let Q = isShelf ? 1 / 2.0.squareRoot() : qFromBandwidth(band.bandwidth)
         let A = pow(10, gain / 40)
         let w0 = 2 * Double.pi * f0 / sampleRate
         let cosw0 = cos(w0), sinw0 = sin(w0)

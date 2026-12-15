@@ -534,6 +534,8 @@ struct PopoverView: View {
     private var settingsPanel: some View {
         VStack(spacing: 1) {
             languageRow
+            Divider().overlay(.white.opacity(0.1)).padding(.vertical, 2)
+            loudnessRow
             if vm.canOptInCurrentOutput {
                 Divider().overlay(.white.opacity(0.1)).padding(.vertical, 2)
                 currentOutputRow
@@ -574,6 +576,39 @@ struct PopoverView: View {
         }
         .padding(7)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+    }
+
+    /// Loudness compensation switch, with what it is doing right now underneath — the
+    /// effect depends on the volume, so a bare switch would leave the user guessing whether
+    /// it is doing anything at all at their level.
+    private var loudnessRow: some View {
+        HStack(spacing: 9) {
+            Image(systemName: vm.loudnessOn ? "ear.fill" : "ear")
+                .font(.system(size: 11))
+                .foregroundStyle(vm.loudnessOn ? accent : .white)
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(loc.t("Loudness compensation", "Ses seviyesi telafisi"))
+                    .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.95))
+                Text(loudnessDetail)
+                    .font(.system(size: 9)).foregroundStyle(.white.opacity(0.45))
+                    .lineLimit(1).truncationMode(.tail)
+            }
+            Spacer(minLength: 8)
+            Toggle("", isOn: Binding(get: { vm.loudnessOn }, set: { _ in vm.onToggleLoudness() }))
+                .labelsHidden().toggleStyle(.switch).tint(accent).scaleEffect(0.8)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+    }
+
+    private var loudnessDetail: String {
+        if !vm.loudnessOn { return loc.t("Off", "Kapalı") }
+        if !vm.loudnessAvailable { return loc.t("Headphone jack (Chu II) only", "Yalnızca kulaklık jakında (Chu II)") }
+        if vm.loudnessLowDB < 0.05 && vm.loudnessHighDB < 0.05 {
+            return loc.t("Not needed at this volume", "Bu ses seviyesinde gerekmiyor")
+        }
+        let low = String(format: "%+.1f", vm.loudnessLowDB), high = String(format: "%+.1f", vm.loudnessHighDB)
+        return loc.t("Bass \(low) dB · treble \(high) dB", "Bas \(low) dB · tiz \(high) dB")
     }
 
     /// Per-device opt-in for the current output (monitor speakers, USB DAC, …). Hidden for

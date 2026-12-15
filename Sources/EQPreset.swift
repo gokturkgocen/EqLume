@@ -89,12 +89,22 @@ struct EQPreset: Codable, Equatable, Identifiable {
     var category: PresetCategory { PresetCategory(rawValue: categoryRaw) ?? .utility }
     var isFlat: Bool { bands.isEmpty || bands.allSatisfy { abs($0.gain) < 0.01 } }
 
-    /// Headroom: subtract the largest positive band gain to keep EQ output ≤ 0 dBFS.
-    /// Combined with `makeupGainDB` it becomes the AVAudioUnitEQ globalGain.
+    /// Headroom: enough cut to keep EQ output ≤ 0 dBFS. Combined with `makeupGainDB` it
+    /// becomes the AVAudioUnitEQ globalGain.
+    ///
+    /// The larger of the biggest single band boost and the peak of the COMBINED response.
+    /// The single-band rule alone was enough while boosts sat apart; loudness compensation
+    /// lays a bass shelf over the baseline's own low-frequency bands, and boosts that overlap
+    /// add up past any one of them. Taking the maximum keeps every existing preset at least
+    /// as clear of clipping as before and never makes one louder.
     var preampOffsetDB: Float {
         let maxBoost = bands.map(\.gain).max() ?? 0
-        return -max(0, maxBoost)
+        let combinedPeak = FrequencyResponse.responseDB(bands: bands, globalGainDB: 0, sampleRate: 48000,
+                                                        freqs: Self.headroomAxis).max() ?? 0
+        return -max(0, maxBoost, Float(combinedPeak))
     }
+
+    private static let headroomAxis = FrequencyResponse.frequencyAxis(points: 240)
 
     /// Final globalGain to apply: preamp (negative, prevents clipping) + makeup (positive,
     /// restores loudness). Combined value is typically a small negative number; the limiter
