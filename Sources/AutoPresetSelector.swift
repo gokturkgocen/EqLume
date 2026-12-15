@@ -108,6 +108,8 @@ final class AutoPresetSelector {
         // A site added to the Dock is its own app with no scripting dictionary; see
         // SafariWebAppProvider. Accessibility-dependent, so local builds only.
         list.append(SafariWebAppProvider())
+        // Native Rust YouTube Music client: window title only, same permission.
+        list.append(YTMRsProvider())
         #endif
         self.providers = list
     }
@@ -965,6 +967,7 @@ final class AutoPresetSelector {
         case "com.microsoft.edgemac":           return "Edge"
         case "com.apple.Safari":                return "Safari"
         case "org.mozilla.firefox":             return "Firefox"
+        case "io.github.grapedjuice.ytm-rs":    return "YT Music (ytm-rs)"
         default:                                return bundle
         }
     }

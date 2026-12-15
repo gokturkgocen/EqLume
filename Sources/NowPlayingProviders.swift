@@ -284,6 +284,37 @@ private func parseYouTubeTitle(title: String, url: String, sourceBundle: String)
 
 
 #if !APP_STORE
+/// Accessibility is the one permission macOS never asks for on its own — an app has to
+/// request it, and without the request a feature built on it just silently does nothing,
+/// which is indistinguishable from a bug. Asked once per launch, and only by a provider whose
+/// app is actually running, so nobody who uses neither a web app nor ytm-rs sees the dialog.
+enum AccessibilityAccess {
+    private static let prompted = AtomicFlag()
+
+    /// True when the permission is granted; otherwise raises the system prompt the first
+    /// time it is asked this launch, and reports false either way.
+    static func isTrustedAskingOnce() -> Bool {
+        if AXIsProcessTrusted() { return true }
+        if prompted.claim() {
+            let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue()
+            _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+        }
+        return false
+    }
+}
+
+final class AtomicFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    /// Returns true the first time only.
+    func claim() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if value { return false }
+        value = true
+        return true
+    }
+}
+
 /// Reads what is playing in a **Safari Web App** — a site the user added to the Dock, which
 /// runs as its own app with bundle id `com.apple.Safari.WebApp.<uuid>`.
 ///
@@ -303,24 +334,6 @@ private func parseYouTubeTitle(title: String, url: String, sourceBundle: String)
 /// Requires **Accessibility** permission, which is why it is compiled out of the App Store
 /// build: that flavour keeps its permission surface to the minimum Apple reviews.
 struct SafariWebAppProvider: NowPlayingProvider {
-    /// Accessibility is the one permission macOS never asks for on its own — an app has to
-    /// request it, and without the request the feature just silently does nothing, which is
-    /// indistinguishable from a bug. Asked once per launch, and only when a web app is
-    /// actually running, so nobody who does not use one ever sees the dialog.
-    private static let promptedForAccessibility = AtomicFlag()
-
-    final class AtomicFlag: @unchecked Sendable {
-        private let lock = NSLock()
-        private var value = false
-        /// Returns true the first time only.
-        func claim() -> Bool {
-            lock.lock(); defer { lock.unlock() }
-            if value { return false }
-            value = true
-            return true
-        }
-    }
-
     /// Window titles that name the site rather than anything playing in it.
     private static let bareServiceNames: Set<String> = [
         "youtube music", "youtube", "spotify", "soundcloud", "deezer",
@@ -344,14 +357,7 @@ struct SafariWebAppProvider: NowPlayingProvider {
     let bundleID = SafariWebAppProvider.bundlePrefix
 
     func currentTrack() async -> NowPlayingTrack? {
-        guard Self.webAppIsRunning() else { return nil }
-        if !AXIsProcessTrusted() {
-            if Self.promptedForAccessibility.claim() {
-                let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue()
-                _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-            }
-            return nil
-        }
+        guard Self.webAppIsRunning(), AccessibilityAccess.isTrustedAskingOnce() else { return nil }
         guard let r = await WebAppAccessibilityReader.read() else { return nil }
 
         // Best case: the player bar gave both, so there is nothing to guess.
@@ -379,6 +385,81 @@ struct SafariWebAppProvider: NowPlayingProvider {
         // track is the honest reading, and it leaves the last correct preset in place.
         guard !cleaned.isEmpty, !Self.isBareServiceName(cleaned) else { return nil }
         return NowPlayingTrack(artist: "", title: cleaned, genre: nil, sourceBundleID: r.bundleID)
+    }
+}
+
+/// Reads what is playing in **ytm-rs** (`io.github.grapedjuice.ytm-rs`), a native YouTube
+/// Music client written in Rust. It plays through its own audio stack, so the process the
+/// source monitor finds IS the app — no browser, no WebKit, no DOM to script.
+///
+/// Every richer channel was checked and is closed: it has no scripting dictionary; it does
+/// publish to the system Now Playing centre, but macOS has refused that information to
+/// third-party readers since 15.4 (MediaRemote answers empty here, measured); its
+/// accessibility tree holds nothing but the window; and its WebSocket remote control is off
+/// by default and is a control surface, not a feed. What it does keep current is the window
+/// title, and the format is a contract in its own source, pinned by its own unit test —
+/// `window_title` in `src/ui/integrations.rs`:
+///
+///     "{title} – {artists joined by ", "}"     a song with artists   ← the only form taken
+///     "{title}"                                 a song with no artist
+///     "YT Music"                                nothing loaded
+///     "Picture in picture" (localised)          the mini player showing a video
+///
+/// Only the first form is accepted. The other three are indistinguishable from one another
+/// without a list of every UI language, and passing "YT Music" or "Bild im Bild" on as a song
+/// title is exactly the failure fixed for web apps above: the catalog finds nothing and the
+/// audio classifier names a song it never heard. A track with no artist therefore goes
+/// undetected, and the last correct preset stays.
+///
+/// The title is split at the LAST en dash, because a song title is far likelier to contain
+/// " – " ("… – Live") than an artist name is. Several artists arrive as one "A, B" string,
+/// which is shown as-is and looked up as-is.
+struct YTMRsProvider: NowPlayingProvider {
+    let bundleID = "io.github.grapedjuice.ytm-rs"
+
+    /// U+2013 with a space either side, exactly as ytm-rs writes it.
+    static let separator = " \u{2013} "
+
+    func currentTrack() async -> NowPlayingTrack? {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first,
+              AccessibilityAccess.isTrustedAskingOnce() else { return nil }
+        let pid = app.processIdentifier
+        let title = await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                cont.resume(returning: Self.windowTitle(pid: pid))
+            }
+        }
+        guard let title, let parsed = Self.parse(title) else { return nil }
+        return NowPlayingTrack(artist: parsed.artist, title: cleanMusicTitle(parsed.title),
+                               genre: nil, sourceBundleID: bundleID)
+    }
+
+    static func parse(_ windowTitle: String) -> (title: String, artist: String)? {
+        guard let cut = windowTitle.range(of: separator, options: .backwards) else { return nil }
+        let title = windowTitle[..<cut.lowerBound].trimmingCharacters(in: .whitespaces)
+        let artist = windowTitle[cut.upperBound...].trimmingCharacters(in: .whitespaces)
+        guard !title.isEmpty, !artist.isEmpty else { return nil }
+        return (title, artist)
+    }
+
+    /// The main window's title, else the first window's. Bounded at one second: an app that
+    /// is busy does not answer accessibility requests promptly, and the default wait would
+    /// hold the whole poll behind it — the same wedge `with timeout` fixed for AppleScript.
+    private static func windowTitle(pid: pid_t) -> String? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 1.0)
+        func value(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+            var v: CFTypeRef?
+            return AXUIElementCopyAttributeValue(element, name as CFString, &v) == .success ? v : nil
+        }
+        let window: AXUIElement? = {
+            if let w = value(app, kAXMainWindowAttribute), CFGetTypeID(w) == AXUIElementGetTypeID() {
+                return (w as! AXUIElement)
+            }
+            return (value(app, kAXWindowsAttribute) as? [AXUIElement])?.first
+        }()
+        guard let window else { return nil }
+        return value(window, kAXTitleAttribute) as? String
     }
 }
 #endif
