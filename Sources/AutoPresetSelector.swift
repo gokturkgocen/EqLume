@@ -760,15 +760,28 @@ final class AutoPresetSelector {
             applyIfChanged(preset)
             lastSourceApp = shortAppName(sourceBundle)
             lastArtist = nil; lastTitle = nil; lastSourceKind = nil; lastStatus = .unreadable
+            forgetTrackIdentity()
         } else {
             lastDetection = "Ses kaynağı yok"
             lastSourceApp = nil; lastArtist = nil; lastTitle = nil
             lastSourceKind = nil; lastStatus = .noSource
+            forgetTrackIdentity()
         }
         onStatusChange?()
     }
 
     // MARK: - Common helpers
+
+    /// Called whenever the name and the status have been wiped because nothing readable is
+    /// playing. The identity has to go with them: it is the dedup key that makes an unchanged
+    /// track a no-op, so keeping it meant the SAME song coming back — pause, wait out the
+    /// player's idle timeout, press play — was taken for "nothing new", and the popover
+    /// stayed on "no audio source" with no name, no status and no measurement until the next
+    /// song. The detection log caught it: `answered=ytm-rs status=noSource`.
+    private func forgetTrackIdentity() {
+        lastTrackIdentity = nil
+        audioClassifyTask?.cancel()
+    }
 
     private func applyIfChanged(_ preset: EQPreset) {
         if audio.activePreset.name != preset.name {

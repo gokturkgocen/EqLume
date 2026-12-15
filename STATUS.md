@@ -29,19 +29,19 @@ Last updated: 2026-09-11 (at `b9d2981`).
 
 ## Open gaps
 
-- **"Ses kaynağı yok" with ytm-rs playing and a YouTube tab in Chrome: NOT reproduced.** Reported
-  2026-12-15; by the time it was examined EqLume was detecting correctly (a live process sample
-  caught it mid-measurement). What was measured: Chrome keeps the output device ~8 s after a video
-  is paused (played 7 s, paused, gone from the process list 8 s later), ytm-rs keeps it 30 s
-  (`IDLE_CLOSE` in its source), and the Chrome provider takes 3.25 s on five tabs. What was closed
-  because it is a real weakness whether or not it was the cause: ytm-rs now outranks browsers
-  (90, like Spotify/Music), every provider read is bounded at 4 s, and the fallback order tries
-  reads that cannot hang before the browsers' AppleScript. If it happens again, read
-  `~/Library/Application Support/Eqlume/detection.log` (bundle ids and statuses only, written on
-  change): `source=nil` while it plays means the Core Audio process list; `source=…ytm-rs`
-  with `answered=none` means the accessibility read failed — suspect another Space or an occluded
-  window, which would also explain why closing the browser "fixes" it.
-
+- **"Ses kaynağı yok" stuck while a song plays — root cause found 2026-12-15; the fix is
+  UNVERIFIED end to end.** The detection log, added that morning, caught it:
+  `answered=ytm-rs status=noSource` — the provider read the track fine and the status never came
+  back. The "nothing readable" branches wiped the name and status but left `lastTrackIdentity`,
+  the dedup key, so the SAME song returning (pause past the player's idle timeout — ytm-rs lets go
+  of the device after 30 s — then play) was dropped as "unchanged": no name, no status, no
+  measurement until the next song. They now clear it. Not seen end to end: a media-key pause
+  could not be steered at ytm-rs. Along the way: Chrome keeps the output device ~8 s after a
+  video is paused, so a paused tab briefly outranked the player; ytm-rs now ranks 90 beside
+  Spotify/Music, reads are bounded at 4 s, and the fallback order tries reads that cannot hang
+  first. Reading the log (`~/Library/Application Support/Eqlume/detection.log`, UTC, bundle ids and
+  statuses only): `answered=<app> status=noSource` for more than a tick is this bug again;
+  `source=nil` with `answered=none` means the player really is idle or its window unreadable.
 - **Loudness compensation's level estimate is a model, not a measurement.** Listening level =
   Chu II 119 dB/Vrms + Air jack 1.25 Vrms + streamed programme at −14 LUFS + system volume (driver
   dB) + this EQ at 1 kHz. Every term is a published figure; together they can be several dB off at
