@@ -95,14 +95,12 @@ final class AutoPresetSelector {
 
     init(audio: AudioEngine) {
         self.audio = audio
+        // This is also the FALLBACK ORDER when the chosen source yields no track. Reads that
+        // cannot hang come before the browsers' AppleScript reads, which can: a playing
+        // native player must not wait behind a browser that is slow to answer.
         var list: [NowPlayingProvider] = [
             SpotifyProvider(),
             MusicProvider(),
-            ChromeProvider(),
-            ArcProvider(),
-            BraveProvider(),
-            EdgeProvider(),
-            SafariProvider(),
         ]
         #if !APP_STORE
         // A site added to the Dock is its own app with no scripting dictionary; see
@@ -111,6 +109,13 @@ final class AutoPresetSelector {
         // Native Rust YouTube Music client: window title only, same permission.
         list.append(YTMRsProvider())
         #endif
+        list += [
+            ChromeProvider(),
+            ArcProvider(),
+            BraveProvider(),
+            EdgeProvider(),
+            SafariProvider(),
+        ]
         self.providers = list
     }
 
@@ -502,7 +507,10 @@ final class AutoPresetSelector {
     private func tick() async {
         guard enabled else { return }
 
-        let sourceBundle = AudioSourceMonitor.currentSourceBundleID()
+        let candidates = AudioSourceMonitor.currentSourceCandidates()
+        let sourceBundle = candidates.first?.bundle
+        let sourceNote = "source=\(sourceBundle ?? "nil") candidates=["
+            + candidates.map { "\($0.bundle):\($0.priority)" }.joined(separator: ",") + "]"
 
         // Spotify + Web API path — prefer this when available; gives us queue lookahead.
         // Absent in the App Store build; Spotify falls through to the AppleScript path below.
@@ -515,18 +523,23 @@ final class AutoPresetSelector {
 
         // YouTube Music in a browser → try DOM-scraping path for queue lookahead.
         if let browser = Self.ytMusicBrowsers.first(where: { $0.1 == sourceBundle })?.0 {
-            if await tickYouTubeMusic(browser: browser) { return }
+            if await tickYouTubeMusic(browser: browser) {
+                DetectionLog.note("\(sourceNote) path=ytmusic-dom status=\(lastStatus)")
+                return
+            }
             // Fell through (no YT Music tab, no JS permission, etc.) → reactive fallback.
         }
 
         await tickAppleScript(sourceBundle: sourceBundle)
+        DetectionLog.note("\(sourceNote) answered=\(lastAnsweredBy ?? "none") status=\(lastStatus)")
     }
 
     // MARK: - YouTube Music path (with pre-fetch via JS injection)
 
     /// Returns true if YT Music produced a usable snapshot; false → caller should fall back.
     private func tickYouTubeMusic(browser: YouTubeMusicService.BrowserKind) async -> Bool {
-        guard let snap = await YouTubeMusicService.readSnapshot(browser: browser),
+        guard let snap = await boundedRead(seconds: Self.providerReadLimit,
+                                           { await YouTubeMusicService.readSnapshot(browser: browser) }),
               let current = snap.current
         else { return false }
 
@@ -676,16 +689,29 @@ final class AutoPresetSelector {
 
     // MARK: - AppleScript path (reactive)
 
+    /// How long one source may take to answer before the loop moves on. Generous next to the
+    /// 3 s Apple Event limit inside the scripts, tight next to "never".
+    private static let providerReadLimit: TimeInterval = 4
+
+    /// Which provider produced the track on the latest read, for the detection log.
+    private var lastAnsweredBy: String?
+
+    private func read(_ provider: NowPlayingProvider) async -> NowPlayingTrack? {
+        await boundedRead(seconds: Self.providerReadLimit) { await provider.currentTrack() }
+    }
+
     private func tickAppleScript(sourceBundle: String?) async {
         let preferred = providers.first(where: { $0.bundleID == sourceBundle })
         var track: NowPlayingTrack? = nil
+        lastAnsweredBy = nil
         if let preferred {
-            track = await preferred.currentTrack()
+            track = await read(preferred)
+            if track != nil { lastAnsweredBy = preferred.bundleID }
         }
         if track == nil {
             for provider in providers where provider.bundleID != sourceBundle {
-                if let t = await provider.currentTrack() {
-                    track = t; break
+                if let t = await read(provider) {
+                    track = t; lastAnsweredBy = provider.bundleID; break
                 }
             }
         }

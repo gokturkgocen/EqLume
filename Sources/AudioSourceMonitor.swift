@@ -12,8 +12,13 @@ enum AudioSourceMonitor {
     /// preferring known media apps (Spotify, Music, browsers) over background noise
     /// (notification sounds, system effects, our own process).
     static func currentSourceBundleID() -> String? {
+        currentSourceCandidates().first?.bundle
+    }
+
+    /// Every app currently producing audio, best candidate first.
+    static func currentSourceCandidates() -> [(bundle: String, priority: Int)] {
         let pids = activeAudioOutputPIDs()
-        guard !pids.isEmpty else { return nil }
+        guard !pids.isEmpty else { return [] }
 
         let myPID = ProcessInfo.processInfo.processIdentifier
         var candidates: [(bundle: String, priority: Int)] = []
@@ -27,7 +32,9 @@ enum AudioSourceMonitor {
         }
 
         candidates.sort { ($0.priority, $1.bundle) > ($1.priority, $0.bundle) }
-        return candidates.first?.bundle
+        // One entry per app: a browser spreads its audio over several helper processes.
+        var seen = Set<String>()
+        return candidates.filter { seen.insert($0.bundle).inserted }
     }
 
     /// Returns the names of all currently-audio-producing apps for diagnostics.
@@ -122,6 +129,11 @@ enum AudioSourceMonitor {
         switch bundle {
         case "com.spotify.client":                     return 100
         case "com.apple.Music":                        return 95
+        // A dedicated music player, like the two above. It used to fall into "unknown" (10),
+        // below every browser, and a browser holds its audio device for several seconds after
+        // a video is paused (measured: ~8 s) — so a paused YouTube tab outranked the player
+        // that was actually playing.
+        case "io.github.grapedjuice.ytm-rs":           return 90
         case "com.google.Chrome",
              "company.thebrowser.Browser",        // Arc
              "com.brave.Browser",

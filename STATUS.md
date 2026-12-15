@@ -29,6 +29,19 @@ Last updated: 2026-09-11 (at `b9d2981`).
 
 ## Open gaps
 
+- **"Ses kaynağı yok" with ytm-rs playing and a YouTube tab in Chrome: NOT reproduced.** Reported
+  2026-12-15; by the time it was examined EqLume was detecting correctly (a live process sample
+  caught it mid-measurement). What was measured: Chrome keeps the output device ~8 s after a video
+  is paused (played 7 s, paused, gone from the process list 8 s later), ytm-rs keeps it 30 s
+  (`IDLE_CLOSE` in its source), and the Chrome provider takes 3.25 s on five tabs. What was closed
+  because it is a real weakness whether or not it was the cause: ytm-rs now outranks browsers
+  (90, like Spotify/Music), every provider read is bounded at 4 s, and the fallback order tries
+  reads that cannot hang before the browsers' AppleScript. If it happens again, read
+  `~/Library/Application Support/Eqlume/detection.log` (bundle ids and statuses only, written on
+  change): `source=nil` while it plays means the Core Audio process list; `source=…ytm-rs`
+  with `answered=none` means the accessibility read failed — suspect another Space or an occluded
+  window, which would also explain why closing the browser "fixes" it.
+
 - **Loudness compensation's level estimate is a model, not a measurement.** Listening level =
   Chu II 119 dB/Vrms + Air jack 1.25 Vrms + streamed programme at −14 LUFS + system volume (driver
   dB) + this EQ at 1 kHz. Every term is a published figure; together they can be several dB off at
